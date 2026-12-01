@@ -39,7 +39,7 @@ const exams: Record<ExamType, { name: string; retail: number; withPurchase: numb
 const modifiers = [
   { id: "standard", name: "Remove Anti-Reflective", price: -75, group: "VISION" },
   { id: "shift", name: "Shift™", price: 90, group: "VISION" },
-  { id: "multifocal", name: "Multifocal", price: 50, group: "VISION" },
+  { id: "multifocal", name: "Multifocal", price: 75, group: "VISION" },
   { id: "mirror", name: "Mirror / Solid Tint", price: 50, group: "STYLE" },
   { id: "flash", name: "Flash Mirror / Gradient Tint", price: 100, group: "STYLE" },
   { id: "drill", name: "Drill Mount", price: 50, group: "STYLE" },
