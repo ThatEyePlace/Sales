@@ -48,6 +48,15 @@ const modifiers = [
   { id: "shipping", name: "Shipping", price: 25, group: "CONVENIENCE" },
 ] as const;
 
+type Modifier = (typeof modifiers)[number];
+
+const isServiceFee = (item: Modifier) => item.group === "CONVENIENCE";
+const serviceFees = (selected: string[]) => modifiers.reduce(
+  (total, item) => total + (isServiceFee(item) && selected.includes(item.id) ? item.price : 0), 0
+);
+const insuranceModifierRetail = (item: Modifier) => item.id === "standard" ? 150 : item.price * 2;
+const insuranceModifierAtRate = (item: Modifier, rate: number) => insuranceModifierRetail(item) * (isServiceFee(item) ? 1 : rate);
+
 const money = (value: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value);
 const expectedArrivalDate = (saleDate = new Date()) => {
   const date = new Date(saleDate.getFullYear(), saleDate.getMonth(), saleDate.getDate(), 12);
@@ -75,11 +84,11 @@ function ModifierGrid({ selected, onToggle, multiplier = 1, insurancePrimary = f
       const options = modifiers.filter((item) => item.group === group);
       return <fieldset className="modifier-group" key={group}><legend>{group}</legend>
         {options.map((item) => {
-          const displayPrice = secondPair ? (item.id === "standard" ? 150 : item.price * 2) * 0.35 : insurancePrimary && item.id === "standard" ? 150 : item.price * multiplier;
+          const displayPrice = secondPair ? insuranceModifierAtRate(item, 0.35) : insurancePrimary && item.id === "standard" ? 150 : item.price * multiplier;
           const displayName = item.id === "standard" && (insurancePrimary || secondPair) ? "Anti-Reflective" : item.name;
           return <label className="modifier-row" key={item.id}>
             <Checkbox checked={selected.includes(item.id)} onCheckedChange={() => onToggle(item.id)} className="modifier-check" />
-            <span>{displayName}</span>{(!secondPair || selected.includes(item.id)) && <strong className={displayPrice < 0 ? "discount" : ""}>{displayPrice > 0 ? "+ " : "- "}{money(Math.abs(displayPrice))}</strong>}
+            <span>{displayName}{isServiceFee(item) ? " · Full price" : ""}</span>{(!secondPair || selected.includes(item.id)) && <strong className={displayPrice < 0 ? "discount" : ""}>{displayPrice > 0 ? "+ " : "- "}{money(Math.abs(displayPrice))}</strong>}
           </label>;
         })}
       </fieldset>;
@@ -110,8 +119,8 @@ export default function Home() {
     if (!saleType) return 0;
     return saleType === "pof" ? frames[frame].retail / 2 : lens ? completePrices[lens][frame] : 0;
   }, [frame, channel, saleType, lens]);
-  const modifierTotal = useMemo(() => modifiers.filter((item) => selectedModifiers.includes(item.id)).reduce((sum, item) => sum + (channel === "insurance" ? item.id === "standard" ? 150 : item.price * 2 : item.price), 0), [selectedModifiers, channel]);
-  const additionalModifierTotal = useMemo(() => modifiers.filter((item) => additionalModifiers.includes(item.id)).reduce((sum, item) => sum + (item.id === "standard" ? 150 * 0.35 : item.price * 2 * 0.35), 0), [additionalModifiers]);
+  const modifierTotal = useMemo(() => modifiers.filter((item) => selectedModifiers.includes(item.id)).reduce((sum, item) => sum + (channel === "insurance" ? insuranceModifierRetail(item) : item.price), 0), [selectedModifiers, channel]);
+  const additionalModifierTotal = useMemo(() => modifiers.filter((item) => additionalModifiers.includes(item.id)).reduce((sum, item) => sum + insuranceModifierAtRate(item, 0.35), 0), [additionalModifiers]);
   const additionalComplete = Boolean(wantsAdditional && additionalFrame && additionalLens);
   const additionalFramePrice = wantsAdditional && additionalFrame ? frames[additionalFrame].retail * 0.35 : 0;
   const additionalLensPrice = additionalComplete && additionalLens ? insuranceLensRetail[additionalLens] * 0.35 : 0;
@@ -119,7 +128,10 @@ export default function Home() {
   const examPrice = wantsExam && examMode && examType ? exams[examType][examMode === "only" ? "retail" : "withPurchase"] : 0;
   const retailFirstPair = basePrice + modifierTotal;
   const insuranceFactor = insurance === "vsp" ? 0.35 : 0.45;
-  const firstPairTotal = channel === "insurance" && insuranceApplied && frame ? frames[frame].retail + (retailFirstPair - frames[frame].retail) * insuranceFactor : retailFirstPair;
+  const firstPairServiceFees = serviceFees(selectedModifiers) * 2;
+  const firstPairTotal = channel === "insurance" && insuranceApplied && frame
+    ? frames[frame].retail + (retailFirstPair - frames[frame].retail - firstPairServiceFees) * insuranceFactor + firstPairServiceFees
+    : retailFirstPair;
   const total = examPrice + firstPairTotal + additionalBase + (additionalComplete ? additionalModifierTotal : 0);
   const examDiscount = examMode === "withPurchase" && examType ? exams[examType].retail - exams[examType].withPurchase : 0;
   const firstPairRetailValue = channel === "insurance"
@@ -131,7 +143,7 @@ export default function Home() {
         : firstPairTotal;
   const firstPairDiscount = Math.max(0, firstPairRetailValue - firstPairTotal);
   const additionalRetailValue = additionalComplete && additionalFrame && additionalLens
-    ? frames[additionalFrame].retail + insuranceLensRetail[additionalLens] + modifiers.filter((item) => additionalModifiers.includes(item.id)).reduce((sum, item) => sum + (item.id === "standard" ? 150 : item.price * 2), 0)
+    ? frames[additionalFrame].retail + insuranceLensRetail[additionalLens] + modifiers.filter((item) => additionalModifiers.includes(item.id)).reduce((sum, item) => sum + insuranceModifierRetail(item), 0)
     : 0;
   const additionalDiscount = Math.max(0, additionalRetailValue - (additionalBase + (additionalComplete ? additionalModifierTotal : 0)));
   const totalDiscount = examDiscount + firstPairDiscount + additionalDiscount;
@@ -198,7 +210,7 @@ export default function Home() {
           {(Object.keys(frames) as Frame[]).map((id) => <ChoiceCard key={id} active={additionalFrame === id} title={frames[id].name} detail={id === "pof" ? "Patient's own frame" : "Second-pair frame"} price={additionalFrame === id ? money(frames[id].retail * 0.35) : undefined} onClick={() => setAdditionalFrame(id)} />)}
         </div><h3>Additional-pair lens package</h3><p className="included-note">Select an option to show its final 65%-off price.</p><div className="choice-grid three lenses compact">
           {(Object.keys(lenses) as Lens[]).map((id) => <ChoiceCard key={id} active={additionalLens === id} title={lenses[id].name} price={additionalLens === id ? money(insuranceLensRetail[id] * 0.35) : undefined} onClick={() => setAdditionalLens(id)} />)}
-        </div><div className="additional-modifiers-title"><h3>Additional-pair modifiers</h3><p>Discounted prices appear after selection.</p></div><ModifierGrid selected={additionalModifiers} secondPair onToggle={(id) => toggle(id, additionalModifiers, setAdditionalModifiers)} /></div>}</section>}
+        </div><div className="additional-modifiers-title"><h3>Additional-pair modifiers</h3><p>Prices appear after selection. Service fees are full price.</p></div><ModifierGrid selected={additionalModifiers} secondPair onToggle={(id) => toggle(id, additionalModifiers, setAdditionalModifiers)} /></div>}</section>}
       </section>
       <aside className="quote-card" aria-live="polite"><div className="quote-title"><ReceiptText aria-hidden="true" /><div><span>RUNNING QUOTE</span><strong>Sale Summary</strong></div></div><div className="summary-lines">
         {!channel && <div className="empty-summary"><Glasses /><p>Choose Insurance or In-Store to begin.</p></div>}
@@ -211,7 +223,7 @@ export default function Home() {
         {channel === "insurance" && lens && <div className="summary-row"><span>{insuranceApplied ? "Adjusted lenses / modifiers" : "Retail lenses / modifiers"}</span><strong>{money(firstPairTotal - frames[frame!].retail)}</strong></div>}
         {channel === "inStore" && selectedModifiers.map((id) => { const item = modifiers.find((option) => option.id === id)!; return <div className="summary-row modifier-summary" key={id}><span>{item.name}</span><strong>{item.price >= 0 ? "+" : "-"}{money(Math.abs(item.price))}</strong></div>; })}
         {wantsAdditional && additionalFrame && additionalLens && <><div className="summary-divider" /><div className="summary-row"><span>Additional frame: {frames[additionalFrame].name}</span><strong>{money(additionalFramePrice)}</strong></div><div className="summary-row"><span>Additional {lenses[additionalLens].name}</span><strong>{money(additionalLensPrice)}</strong></div></>}
-        {additionalComplete && additionalModifiers.map((id) => { const item = modifiers.find((option) => option.id === id)!; const price = item.id === "standard" ? 150 * 0.35 : item.price * 2 * 0.35; return <div className="summary-row modifier-summary" key={`additional-${id}`}><span>Additional: {item.id === "standard" ? "Anti-Reflective" : item.name}</span><strong>{price >= 0 ? "+" : "-"}{money(Math.abs(price))}</strong></div>; })}
+        {additionalComplete && additionalModifiers.map((id) => { const item = modifiers.find((option) => option.id === id)!; const price = insuranceModifierAtRate(item, 0.35); return <div className="summary-row modifier-summary" key={`additional-${id}`}><span>Additional: {item.id === "standard" ? "Anti-Reflective" : item.name}</span><strong>{price >= 0 ? "+" : "-"}{money(Math.abs(price))}</strong></div>; })}
       </div><div className="total-row"><span>TOTAL</span><strong>{money(total)}</strong></div><Button className="copy-button" onClick={() => window.print()} disabled={!canPrint}><Printer />Print / Save PDF</Button><p className="quote-footnote">Every complete pair includes premium anti-reflective, scratch resistance, UV protection, and standard warranty unless modified.</p><div className="next-cue"><span>Complete each visible step</span><ChevronRight /></div></aside>
     </div>
     <section className="print-quote" aria-label="Printable sales quote">
@@ -223,14 +235,14 @@ export default function Home() {
         {channel === "insurance" && lens && <div className="print-line print-math"><span>{lenses[lens].name} lenses<small>{money(insuranceLensRetail[lens])} retail − {money(insuranceLensRetail[lens] * (1 - insuranceFactor))} insurance discount</small></span><strong>{money(insuranceLensRetail[lens] * (insuranceApplied ? insuranceFactor : 1))}</strong></div>}
         {channel === "inStore" && saleType === "pof" && frame && <div className="print-line print-math"><span>POF sale — {frames[frame].name}<small>{money(frames[frame].retail)} retail − {money(frames[frame].retail - basePrice)} discount</small></span><strong>{money(basePrice)}</strong></div>}
         {channel === "inStore" && saleType === "complete" && frame && lens && <><div className="print-line"><span>Frame retail — {frames[frame].name}</span><strong>{money(frames[frame].retail)}</strong></div><div className="print-line"><span>Lens retail — {lenses[lens].name}</span><strong>{money(insuranceLensRetail[lens])}</strong></div><div className="print-line print-discount"><span>Complete-pair package discount</span><strong>−{money(frames[frame].retail + insuranceLensRetail[lens] - basePrice)}</strong></div><div className="print-line"><span>Complete-pair charge</span><strong>{money(basePrice)}</strong></div></>}
-        {selectedModifiers.map((id) => { const item = modifiers.find((option) => option.id === id)!; const retail = channel === "insurance" ? item.id === "standard" ? 150 : item.price * 2 : item.price; const price = channel === "insurance" && insuranceApplied ? retail * insuranceFactor : retail; const discount = channel === "insurance" ? retail - price : 0; const name = channel === "insurance" && item.id === "standard" ? "Anti-Reflective" : item.name; return <div className={`print-line print-option ${channel === "insurance" ? "print-math" : ""}`} key={`print-${id}`}><span>{name}{channel === "insurance" && <small>{money(retail)} retail − {money(discount)} insurance discount</small>}</span><strong>{price >= 0 ? "+" : "-"}{money(Math.abs(price))}</strong></div>; })}
+        {selectedModifiers.map((id) => { const item = modifiers.find((option) => option.id === id)!; const retail = channel === "insurance" ? insuranceModifierRetail(item) : item.price; const price = channel === "insurance" && insuranceApplied ? insuranceModifierAtRate(item, insuranceFactor) : retail; const discount = channel === "insurance" ? retail - price : 0; const name = channel === "insurance" && item.id === "standard" ? "Anti-Reflective" : item.name; return <div className={`print-line print-option ${channel === "insurance" ? "print-math" : ""}`} key={`print-${id}`}><span>{name}{channel === "insurance" && !isServiceFee(item) && <small>{money(retail)} retail − {money(discount)} insurance discount</small>}</span><strong>{price >= 0 ? "+" : "-"}{money(Math.abs(price))}</strong></div>; })}
         <div className="print-subtotal"><span>First-pair total</span><strong>{money(firstPairTotal)}</strong></div>
       </section>}
       {examMode === "withPurchase" && examType && <section className="print-section"><h2>Exam Added After Purchase Pricing</h2><div className="print-line print-math"><span>{exams[examType].name} exam — With Purchase<small>{money(exams[examType].retail)} retail − {money(examDiscount)} purchase discount</small></span><strong>{money(examPrice)}</strong></div></section>}
       {additionalComplete && additionalFrame && additionalLens && <section className="print-section"><h2>Additional Pair</h2>
         <div className="print-line print-math"><span>Frame — {frames[additionalFrame].name}<small>{money(frames[additionalFrame].retail)} retail − {money(frames[additionalFrame].retail - additionalFramePrice)} discount</small></span><strong>{money(additionalFramePrice)}</strong></div>
         <div className="print-line print-math"><span>{lenses[additionalLens].name} lenses<small>{money(insuranceLensRetail[additionalLens])} retail − {money(insuranceLensRetail[additionalLens] - additionalLensPrice)} discount</small></span><strong>{money(additionalLensPrice)}</strong></div>
-        {additionalModifiers.map((id) => { const item = modifiers.find((option) => option.id === id)!; const retail = item.id === "standard" ? 150 : item.price * 2; const price = retail * 0.35; return <div className="print-line print-option print-math" key={`print-additional-${id}`}><span>{item.id === "standard" ? "Anti-Reflective" : item.name}<small>{money(retail)} retail − {money(retail - price)} discount</small></span><strong>{price >= 0 ? "+" : "-"}{money(Math.abs(price))}</strong></div>; })}
+        {additionalModifiers.map((id) => { const item = modifiers.find((option) => option.id === id)!; const retail = insuranceModifierRetail(item); const price = insuranceModifierAtRate(item, 0.35); return <div className="print-line print-option print-math" key={`print-additional-${id}`}><span>{item.id === "standard" ? "Anti-Reflective" : item.name}{!isServiceFee(item) && <small>{money(retail)} retail − {money(retail - price)} discount</small>}</span><strong>{price >= 0 ? "+" : "-"}{money(Math.abs(price))}</strong></div>; })}
         <div className="print-subtotal"><span>Additional-pair total</span><strong>{money(additionalBase + additionalModifierTotal)}</strong></div><p className="print-note">Same prescription required. Modifiers still apply.</p>
       </section>}
       <div className="print-total"><span>TOTAL</span><strong>{money(total)}</strong></div>
