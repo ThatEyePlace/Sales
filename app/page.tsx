@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { createElement, useEffect, useMemo, useState } from "react";
+import { createChristmasPromotion } from "../docs/christmas-promotion.mjs";
 import { Check, ChevronRight, Glasses, Printer, ReceiptText, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -96,7 +97,10 @@ function ModifierGrid({ selected, onToggle, multiplier = 1, insurancePrimary = f
   </div>;
 }
 
+const { useChristmasPromotion, ChristmasQuote } = createChristmasPromotion({ createElement, useEffect, useState });
+
 export default function Home() {
+  const christmas = useChristmasPromotion();
   const [channel, setChannel] = useState<Channel | null>(null);
   const [insurance, setInsurance] = useState<Insurance | null>(null);
   const [insuranceApplied, setInsuranceApplied] = useState(false);
@@ -167,14 +171,19 @@ export default function Home() {
     setChannel(null); setInsurance(null); setInsuranceApplied(false); setWantsExam(null); setExamMode(null); setExamType(null); setFrame(null); setSaleType(null); setLens(null); setWantsModifiers(null); setSelectedModifiers([]); setWantsAdditional(null); setAdditionalFrame(null); setAdditionalLens(null); setAdditionalModifiers([]);
   };
 
+  if (christmas.selected && christmas.offer) {
+    return <ChristmasQuote key={christmas.offer.date} offer={christmas.offer} onBack={christmas.close} modifiers={modifiers} />;
+  }
+
   return <main>
     <header className="topbar"><div className="brand"><div className="brand-mark"><Glasses aria-hidden="true" /></div><div><span>THAT EYE PLACE</span><strong>Sales Pricing</strong></div></div><Button variant="outline" onClick={reset} className="reset-button"><RotateCcw /> Start Over</Button></header>
     <div className="app-shell">
       <section className="calculator" aria-label="Sales pricing calculator">
         <div className="intro"><p>QUICK QUOTE</p><h1>Build the sale. See the price.</h1><span>Select each step and the total updates automatically.</span></div>
-        <section className="step-card"><div className="step-heading"><div><h2>How is this sale being priced?</h2><p>Choose insurance or the standard in-store price list.</p></div></div><div className="choice-grid two">
+        <section className="step-card"><div className="step-heading"><div><h2>How is this sale being priced?</h2><p>{christmas.offer ? "Choose how to price this sale." : "Choose insurance or the standard in-store price list."}</p></div></div><div className={`choice-grid ${christmas.offer ? "three" : "two"}`}>
           <ChoiceCard active={channel === "insurance"} title="INSURANCE" detail="VSP, EyeMed, or Misc" onClick={() => selectChannel("insurance")} />
           <ChoiceCard active={channel === "inStore"} title="IN-STORE" detail="Use the current in-house pricing" onClick={() => selectChannel("inStore")} />
+          {christmas.offer && <ChoiceCard active={false} title="12 DAYS OF CHRISTMAS" detail={christmas.offer.title} onClick={() => { reset(); christmas.select(); }} />}
         </div></section>
         {channel === "insurance" && <section className="step-card reveal"><div className="step-heading"><div><h2>Select the insurance</h2><p>The plan adjustment is applied after the first pair is built.</p></div></div><div className="choice-grid three">
           {(Object.keys(insuranceNames) as Insurance[]).map((id) => <ChoiceCard key={id} active={insurance === id} title={insuranceNames[id]} onClick={() => { setInsurance(id); invalidateInsurance(); }} />)}
