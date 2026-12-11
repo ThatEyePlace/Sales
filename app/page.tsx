@@ -172,7 +172,8 @@ export default function Home() {
   };
 
   if (christmas.selected && christmas.offer) {
-    return <ChristmasQuote key={christmas.offer.date} offer={christmas.offer} onBack={christmas.close} modifiers={modifiers} />;
+    return <ChristmasQuote key={christmas.offer.date} offer={christmas.offer} onBack={christmas.close} modifiers={modifiers}
+      pricing={{ frame: { redGreen: 50, navy: 75, orange: 150 }, complete: (frame: Frame, lens: Lens) => completePrices[lens][frame] }} />;
   }
 
   return <main>
